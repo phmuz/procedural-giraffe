@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giraffe — procedural walk</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #c9b48a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  canvas { display: block; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    background: linear-gradient(#e9c98f, #b98d55); color: #3b2a17; font-size: 15px; letter-spacing: .02em; z-index: 10; transition: opacity .6s; }
+  #loading .bar { width: 220px; height: 3px; background: rgba(59,42,23,.2); border-radius: 2px; overflow: hidden; }
+  #loading .bar i { display: block; height: 100%; width: 0; background: #3b2a17; transition: width .2s; }
+  #error { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); max-width: 560px; padding: 18px 22px; background: #fff7ec;
+    color: #5a1d0f; border: 1px solid #d7a27d; border-radius: 8px; font-size: 14px; line-height: 1.5; z-index: 20; display: none; white-space: pre-wrap; }
+  #panel { position: fixed; top: 12px; left: 12px; z-index: 5; background: rgba(28, 22, 14, .58); color: #f6ead6; padding: 10px 12px 11px;
+    border-radius: 8px; font-size: 12.5px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); user-select: none; width: 210px; }
+  #panel h1 { font-size: 13px; margin: 0 0 8px; font-weight: 600; letter-spacing: .03em; }
+  #panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 0; }
+  #panel input[type=range] { width: 110px; accent-color: #e0a85a; }
+  #panel .row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  #panel button { flex: 1; background: rgba(255,255,255,.12); color: inherit; border: 1px solid rgba(255,255,255,.18); border-radius: 5px;
+    padding: 4px 6px; font-size: 12px; cursor: pointer; }
+  #panel button.on { background: rgba(224,168,90,.45); }
+  #panel .hint { opacity: .7; font-size: 11px; margin-top: 8px; line-height: 1.35; }
+  #panel .val { opacity: .85; font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
+</style>
+<!-- three.js r160 from a CDN: works when this file is opened directly (file://), needs internet. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script>
+  // Global namespace shared by the classic scripts in js/.
+  window.G = {
+    fatal: function (msg) {
+      var e = document.getElementById('error');
+      if (e) { e.textContent = msg; e.style.display = 'block'; }
+      var l = document.getElementById('loading'); if (l) l.style.display = 'none';
+      console.error(msg);
+    },
+    progress: function (f, text) {
+      var b = document.querySelector('#loading .bar i'); if (b) b.style.width = Math.round(f * 100) + '%';
+      var t = document.querySelector('#loading .txt'); if (t && text) t.textContent = text;
+    }
+  };
+  window.addEventListener('error', function (ev) {
+    if (ev && ev.message) G.fatal('Error: ' + ev.message + (ev.filename ? '\n' + ev.filename.split('/').pop() + ':' + ev.lineno : ''));
+  });
+  // three.js comes from a CDN. A failed download is reported by the module script's onerror (below);
+  // a slow one only gets a hint here, so a late but successful load is never shown as an error.
+  G.cdnFailed = function () {
+    G.fatal('Could not load three.js from cdn.jsdelivr.net.\nThis page needs an internet connection the first time it is opened ' +
+      '(afterwards the browser usually has it cached).');
+  };
+  G.slowTimer = setTimeout(function () {
+    if (window.THREE) return;
+    var t = document.querySelector('#loading .txt');
+    if (t) t.textContent = 'Still downloading three.js from cdn.jsdelivr.net… (slow connection?)';
+  }, 12000);
+</script>
+</head>
+<body>
+<div id="loading"><div class="txt">Loading three.js…</div><div class="bar"><i></i></div></div>
+<div id="error"></div>
+<div id="panel" style="display:none">
+  <h1>Giraffe</h1>
+  <label>Speed <input id="speed" type="range" min="0" max="2.2" step="0.05" value="1.1"><span class="val" id="speedVal"></span></label>
+  <label>Sun <input id="sun" type="range" min="4" max="70" step="1" value="24"><span class="val" id="sunVal"></span></label>
+  <label>Time scale <input id="timescale" type="range" min="0.1" max="1.5" step="0.05" value="1"><span class="val" id="tsVal"></span></label>
+  <div class="row">
+    <button id="follow" class="on">Follow</button>
+    <button id="pause">Pause</button>
+    <button id="bones">Bones</button>
+  </div>
+  <div class="row">
+    <button id="camSide">Side</button>
+    <button id="camFront">Front</button>
+    <button id="camLow">Low</button>
+    <button id="camHead">Head</button>
+    <button id="camLegs">Legs</button>
+  </div>
+  <div class="hint">Drag to orbit · scroll to zoom · right-drag to pan<br>Keys: space pause · 1–5 cameras · F follow · B bones · H hide panel</div>
+</div>
+
+<script type="module" onerror="G.cdnFailed()">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  import { Sky } from 'three/addons/objects/Sky.js';
+
+  window.THREE = THREE;
+  clearTimeout(G.slowTimer);
+  G.OrbitControls = OrbitControls;
+  G.Sky = Sky;
+
+  // Local modules are classic scripts so they also load from file:// (no CORS on <script src>).
+  const files = ['js/common.js', 'js/coat.js', 'js/body.js', 'js/gait.js', 'js/environment.js', 'js/main.js'];
+  try {
+    let i = 0;
+    for (const f of files) {
+      G.progress((++i) / (files.length + 1), 'Loading ' + f.replace('js/', ''));
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = f;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('Failed to load ' + f + ' (keep the js/ folder next to index.html)'));
+        document.head.appendChild(s);
+      });
+    }
+    G.progress(1, 'Building giraffe…');
+    // Let the loading text paint before the (synchronous) build.
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+    G.main();
+  } catch (err) {
+    G.fatal('Error while starting: ' + (err && err.stack ? err.stack : err));
+  }
+</script>
+</body>
+</html>
