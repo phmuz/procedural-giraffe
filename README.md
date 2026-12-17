@@ -6,11 +6,11 @@ A realistic adult giraffe walking a loop through an East African savanna in late
 
 ## Background
 
-This project started as an experiment. I wanted to see what Claude Opus 5.5 could do inside the Claude Code harness, and to compare the result with the attempts shown on [GiraffeBench](https://giraffebench.net/de.html). The starting prompt was:
+This project started as an experiment. I wanted to see what Claude Opus 5.5 could do inside the Claude Code harness, and to compare the result with the attempts shown on [GiraffeBench](https://giraffebench.net/de.html). The prompt was:
 
 > Build a realistic, walking giraffe in Three.js. It must run by opening index.html directly, with no server or build step. Aim for 2 hours; you'll be stopped at 3.
 
-After that first run, the model got extra time to polish and test its work, including a reworked head. This repository therefore shows the finished state, not only the time-boxed first attempt.
+After that first run hit my token limit, the model got extra time to polish and test its work, and used that to rework the head. The total run time stayed below the 3 hour limit set by the giraffebench website. 
 
 ## Highlights
 
